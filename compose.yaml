@@ -1,0 +1,41 @@
+name: agentforge
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: forge
+      POSTGRES_DB: agentforge
+      POSTGRES_PASSWORD: ${AGENTFORGE_DB_PASSWORD:?Run make init to create .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forge -d agentforge"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${AGENTFORGE_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgresql://forge:${AGENTFORGE_DB_PASSWORD}@db:5432/agentforge?sslmode=disable
+      AGENTFORGE_SECRET_KEY: ${AGENTFORGE_SECRET_KEY:?Run make init to create .env}
+      AGENTFORGE_DEMO: ${AGENTFORGE_DEMO:-true}
+      AGENTFORGE_SIGNUP: ${AGENTFORGE_SIGNUP:-true}
+      AGENTFORGE_SECURE_COOKIE: ${AGENTFORGE_SECURE_COOKIE:-false}
+      AGENTFORGE_MCP_HOSTS: ${AGENTFORGE_MCP_HOSTS:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      AGENTFORGE_OLLAMA_CONTEXT: ${AGENTFORGE_OLLAMA_CONTEXT:-4096}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+
+volumes:
+  pgdata:

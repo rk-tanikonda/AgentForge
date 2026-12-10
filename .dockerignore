@@ -1,0 +1,13 @@
+.git
+.env*
+data
+bin
+coverage.out
+web/.next
+web/out
+web/node_modules
+web/test-results
+web/playwright-report
+web/*.tsbuildinfo
+docs/screenshots
+web/public/lab-runtime
