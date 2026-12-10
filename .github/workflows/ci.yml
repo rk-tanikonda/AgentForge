@@ -1,0 +1,76 @@
+name: AgentForge CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: forge_ci
+          POSTGRES_DB: forge_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432/tcp"]
+        options: >-
+          --health-cmd "pg_isready -U forge_ci"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: ./scripts/check-publish.sh
+      - run: npm --prefix web ci
+      - run: make test
+        env:
+          AGENTFORGE_TEST_DATABASE_URL: postgresql://forge_ci@127.0.0.1:${{ job.services.db.ports[5432] }}/forge_ci?sslmode=disable
+      - run: ./scripts/build-vercel.sh
+      - name: Start app for Playwright and CLI
+        run: |
+          mkdir -p bin
+          go build -o bin/agentforge ./cmd/agentforge
+          go build -o bin/forgectl ./cmd/forgectl
+          ./bin/agentforge > /tmp/agentforge.log 2>&1 &
+          curl --fail --retry 10 --retry-connrefused http://127.0.0.1:8080/healthz
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm --prefix web run test:e2e
+      - name: Test the public Vercel build
+        run: |
+          python3 -m http.server 8098 --bind 127.0.0.1 --directory dist >/tmp/agentforge-static.log 2>&1 &
+          curl --fail --retry 10 --retry-connrefused http://127.0.0.1:8098/ >/dev/null
+          npm --prefix web run test:e2e -- diagnose public-lab
+        env:
+          FORGE_PUBLIC_LAB: "1"
+          FORGE_E2E_URL: http://127.0.0.1:8098
+      - name: Verify CLI evaluation gate
+        run: |
+          curl -fsS -c /tmp/forge-cookie -X POST http://127.0.0.1:8080/api/demo >/dev/null
+          export FORGE_PROJECT="$(curl -fsS -b /tmp/forge-cookie http://127.0.0.1:8080/api/session | jq -r '.workspaces[0].projects[0].id')"
+          export FORGE_TOKEN="$(curl -fsS -b /tmp/forge-cookie -X POST http://127.0.0.1:8080/api/token | jq -r .token)"
+          ./bin/forgectl -scenario incident -threshold 1 > report.json
+          jq -e '.accepted and .passed == 8' report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-reports
+          path: |
+            coverage.out
+            report.json
+            web/playwright-report
+            /tmp/agentforge.log
+            /tmp/agentforge-static.log
+      - run: docker build -t agentforge:ci .
