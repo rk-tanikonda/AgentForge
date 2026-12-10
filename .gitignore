@@ -1,0 +1,26 @@
+.env
+.env.*
+!.env.example
+data/
+bin/
+coverage.out
+*.test
+*.prof
+*.log
+coverage/
+dist/
+build/
+web/.next/
+web/out/
+web/node_modules/
+web/test-results/
+web/playwright-report/
+*.tsbuildinfo
+web/next-env.d.ts
+.DS_Store
+web/public/lab-runtime/
+.vercel/
+
+# Local captures and exported reports
+/docs/screenshots/
+/report.json
